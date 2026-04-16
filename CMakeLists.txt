@@ -1,3 +1,4 @@
+set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 cmake_minimum_required(VERSION 3.15)
 
 # ─── Project Configuration ───
@@ -5,9 +6,9 @@ if(NOT POC_NAME)
     set(POC_NAME "poc")
 endif()
 
-# PROJECT_TYPE can be: EXE, SO, LOADER
+# PROJECT_TYPE can be: ELF, SO, LOADER
 if(NOT PROJECT_TYPE)
-    set(PROJECT_TYPE "EXE")
+    set(PROJECT_TYPE "ELF")
 endif()
 string(TOUPPER ${PROJECT_TYPE} PROJECT_TYPE)
 
@@ -39,7 +40,7 @@ set(CMAKE_LIBRARY_OUTPUT_DIRECTORY "${PROJECT_SOURCE_DIR}/bin/${BIN_ARCH}/${CMAK
 # ─── Source Discovery ───
 file(GLOB COMMON_SOURCES src/common/*.cpp)
 
-if(PROJECT_TYPE STREQUAL "EXE")
+if(PROJECT_TYPE STREQUAL "ELF")
     set(TARGET_SOURCES src/elf/main.cpp)
     set(TARGET_KIND "EXECUTABLE")
     set(ACTUAL_NAME ${POC_NAME})
