@@ -1,15 +1,9 @@
 #include "base_utils.h"
-#include "logger.h"
-#include "nt.h"
 #include <iostream>
 
-using namespace Base;
+using namespace Base::Utils;
 
-/**
- * Entry point for Proof-of-Concept research.
- * Utilize the Base::Logger and Base::Utils namespaces for tactical tools.
- */
-int main()
+int main( int argc, char **argv )
 {
     const char *comp = "CORE";
     LOG_INFO( comp, "PoC Initialized." );
@@ -18,5 +12,6 @@ int main()
 
     std::cout << "\nPress Enter to exit..." << std::endl;
     std::cin.get();
+
     return 0;
 }

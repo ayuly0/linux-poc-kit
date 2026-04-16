@@ -10,7 +10,9 @@
 #include <string>
 #include <string_view>
 #include <vector>
-#include <windows.h>
+#include <execinfo.h>
+#include <cctype>
+#include <cstring>
 
 namespace Base
 {
@@ -199,7 +201,7 @@ namespace Base
             for ( size_t i = 0; i < size; i += 16 )
             {
                 std::stringstream ss;
-                ss << color::GREY << std::format( "{:08x}", i ) << color::RESET << "  ";
+                ss << color::GREY << std::format( "{:08x}", ( uint32_t )i ) << color::RESET << "  ";
 
                 for ( size_t j = 0; j < 16; ++j )
                 {
@@ -229,45 +231,55 @@ namespace Base
             }
         }
 
-        inline void reg_dump( std::string_view component, const CONTEXT &ctx )
+        struct RegContext
+        {
+#if defined( __x86_64__ ) || defined( _M_X64 )
+            uint64_t rax, rbx, rcx, rdx, rsi, rdi, rbp, rsp, rip, rflags;
+            uint64_t r8, r9, r10, r11, r12, r13, r14, r15;
+#else
+            uint32_t eax, ebx, ecx, edx, esi, edi, ebp, esp, eip, eflags;
+#endif
+        };
+
+        inline void reg_dump( std::string_view component, const RegContext &ctx )
         {
             info( component, "Register State Dump:" );
-            auto print_reg = [ & ]( std::string_view name, DWORD64 val ) {
+            auto print_reg = [ & ]( std::string_view name, uint64_t val ) {
                 std::cout << color::GREY << timestamp() << color::SEP << color::BOLD << color::CYAN << "REGS "
                           << color::RESET << color::SEP << color::BOLD << std::format( "{:4}", name ) << color::RESET
                           << ": " << color::YELLOW << std::format( "0x{:016x}", val ) << color::RESET << "\n";
             };
 
-#ifdef _M_X64
-            print_reg( "RAX", ctx.Rax );
-            print_reg( "RBX", ctx.Rbx );
-            print_reg( "RCX", ctx.Rcx );
-            print_reg( "RDX", ctx.Rdx );
-            print_reg( "RSI", ctx.Rsi );
-            print_reg( "RDI", ctx.Rdi );
-            print_reg( "R8", ctx.R8 );
-            print_reg( "R9", ctx.R9 );
-            print_reg( "R10", ctx.R10 );
-            print_reg( "R11", ctx.R11 );
-            print_reg( "R12", ctx.R12 );
-            print_reg( "R13", ctx.R13 );
-            print_reg( "R14", ctx.R14 );
-            print_reg( "R15", ctx.R15 );
-            print_reg( "RIP", ctx.Rip );
-            print_reg( "RSP", ctx.Rsp );
-            print_reg( "RBP", ctx.Rbp );
-            print_reg( "EFLAGS", ctx.EFlags );
+#if defined( __x86_64__ ) || defined( _M_X64 )
+            print_reg( "RAX", ctx.rax );
+            print_reg( "RBX", ctx.rbx );
+            print_reg( "RCX", ctx.rcx );
+            print_reg( "RDX", ctx.rdx );
+            print_reg( "RSI", ctx.rsi );
+            print_reg( "RDI", ctx.rdi );
+            print_reg( "R8", ctx.r8 );
+            print_reg( "R9", ctx.r9 );
+            print_reg( "R10", ctx.r10 );
+            print_reg( "R11", ctx.r11 );
+            print_reg( "R12", ctx.r12 );
+            print_reg( "R13", ctx.r13 );
+            print_reg( "R14", ctx.r14 );
+            print_reg( "R15", ctx.r15 );
+            print_reg( "RIP", ctx.rip );
+            print_reg( "RSP", ctx.rsp );
+            print_reg( "RBP", ctx.rbp );
+            print_reg( "RFL", ctx.rflags );
 #else
-            print_reg( "EAX", ctx.Eax );
-            print_reg( "EBX", ctx.Ebx );
-            print_reg( "ECX", ctx.Ecx );
-            print_reg( "EDX", ctx.Edx );
-            print_reg( "ESI", ctx.Esi );
-            print_reg( "EDI", ctx.Edi );
-            print_reg( "EIP", ctx.Eip );
-            print_reg( "ESP", ctx.Esp );
-            print_reg( "EBP", ctx.Ebp );
-            print_reg( "EFLAGS", ctx.EFlags );
+            print_reg( "EAX", ctx.eax );
+            print_reg( "EBX", ctx.ebx );
+            print_reg( "ECX", ctx.ecx );
+            print_reg( "EDX", ctx.edx );
+            print_reg( "ESI", ctx.esi );
+            print_reg( "EDI", ctx.edi );
+            print_reg( "EIP", ctx.eip );
+            print_reg( "ESP", ctx.esp );
+            print_reg( "EBP", ctx.ebp );
+            print_reg( "EFL", ctx.eflags );
 #endif
         }
 
@@ -287,33 +299,32 @@ namespace Base
             hex_dump( component, addr, size );
         }
 
-        inline void stack_snapshot( std::string_view component, size_t lines )
-        {
-            CONTEXT ctx;
-            RtlCaptureContext( &ctx );
-
-            void *sp = nullptr;
-#ifdef _M_X64
-            sp = ( void * )ctx.Rsp;
-#else
-            sp = ( void * )ctx.Esp;
-#endif
-            memory_snapshot( component, sp, lines * 16, "Stack Frame" );
-        }
-
         inline void call_snapshot( std::string_view component, size_t depth )
         {
-            void *stack[ 64 ];
-            DWORD frames = CaptureStackBackTrace( 1, ( DWORD )min( depth, ( size_t )64 ), stack, NULL );
+            void *buffer[ 64 ];
+            int frames = backtrace( buffer, depth > 64 ? 64 : depth );
+            char **symbols = backtrace_symbols( buffer, frames );
 
             std::cout << color::GREY << timestamp() << color::SEP << color::BOLD << color::ORANGE << "CALLS"
                       << color::RESET << color::SEP << color::BOLD << std::format( "{:10}", component ) << color::RESET
                       << color::SEP << "Backtrace (" << frames << " frames):\n";
 
-            for ( DWORD i = 0; i < frames; i++ )
+            if ( symbols )
             {
-                std::cout << color::GREY << timestamp() << color::SEP << "      " << color::DIM << "[" << i << "] "
-                          << color::RESET << stack[ i ] << "\n";
+                for ( int i = 0; i < frames; i++ )
+                {
+                    std::cout << color::GREY << timestamp() << color::SEP << "      " << color::DIM << "[" << i << "] "
+                              << color::RESET << symbols[ i ] << "\n";
+                }
+                free( symbols );
+            }
+            else
+            {
+                for ( int i = 0; i < frames; i++ )
+                {
+                    std::cout << color::GREY << timestamp() << color::SEP << "      " << color::DIM << "[" << i << "] "
+                              << color::RESET << buffer[ i ] << "\n";
+                }
             }
         }
 
@@ -332,7 +343,6 @@ namespace Base
 #define LOG_REGS( comp, ctx )     Base::Logger::reg_dump( comp, ctx )
 
 #define LOG_MEM( comp, addr, sz, name ) Base::Logger::memory_snapshot( comp, addr, sz, name )
-#define LOG_STACK( comp, lines )        Base::Logger::stack_snapshot( comp, lines )
 #define LOG_CALLS( comp, depth )        Base::Logger::call_snapshot( comp, depth )
 
 #endif

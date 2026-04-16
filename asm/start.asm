@@ -1,17 +1,16 @@
-; Windows Research Starter - x64/x86 Assembly Harness
-; Use IFDEF RAX to detect x64 environment
+; Linux PoC Starter - NASM Assembly Harness
+; Supports x86_64 and i386
 
-IFDEF RAX
-    ; x64 specific setup
-ELSE
-    .model flat, c ; Required for x86 PROC usage
-ENDIF
+section .text
+global VoidFunc
 
-.code
-
-; Example function: VoidFunc()
-VoidFunc PROC
+VoidFunc:
+%ifidn __OUTPUT_FORMAT__, elf64
+    ; x64 specific logic here if needed
     ret
-VoidFunc ENDP
-
-END
+%elifidn __OUTPUT_FORMAT__, elf32
+    ; x86 specific logic here if needed
+    ret
+%else
+    ret
+%endif

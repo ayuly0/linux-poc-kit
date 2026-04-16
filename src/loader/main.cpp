@@ -1,33 +1,35 @@
 #include "base_utils.h"
-#include "logger.h"
+#include <dlfcn.h>
 #include <iostream>
 
-using namespace Base;
+using namespace Base::Utils;
 
-int main( int argc, char *argv[] )
+int main( int argc, char **argv )
 {
-    const char *comp     = "LOADER";
-    const char *dll_name = ( argc > 1 ) ? argv[ 1 ] : "poc.dll";
-
-    LOG_INFO( comp, "Loader Initialized." );
-    LOG_INFO( comp, "Attempting to load: {}", dll_name );
-
-    HMODULE hPayload = LoadLibraryA( dll_name );
-    if ( !hPayload )
+    if ( argc < 2 )
     {
-        LOG_FATAL( comp, "Failed to load {}. Error: 0x{:08x}", dll_name, GetLastError() );
+        LOG_ERROR( "LOADER", "Usage: {} <path_to_so>", argv[ 0 ] );
         return 1;
     }
 
-    LOG_SUCCESS( comp, "Successfully loaded {} at {:p}", dll_name, ( void * )hPayload );
+    const char *so_path = argv[ 1 ];
+    LOG_INFO( "LOADER", "Attempting to load: {}", so_path );
 
-    // TODO: Add logic to call specific exports if needed
+    void *handle = dlopen( so_path, RTLD_NOW );
+    if ( !handle )
+    {
+        LOG_FATAL( "LOADER", "Failed to load SO: {}", dlerror() );
+        return 1;
+    }
 
-    std::cout << "\nPress Enter to unload and exit..." << std::endl;
+    LOG_SUCCESS( "LOADER", "Successfully loaded SO at {:p}", handle );
+
+    // Optional: Keep alive or wait for user input
+    LOG_INFO( "LOADER", "Press Enter to unload and exit..." );
     std::cin.get();
 
-    FreeLibrary( hPayload );
-    LOG_INFO( comp, "Payload unloaded." );
+    dlclose( handle );
+    LOG_INFO( "LOADER", "SO unloaded." );
 
     return 0;
 }

@@ -5,39 +5,54 @@ if(NOT POC_NAME)
     set(POC_NAME "poc")
 endif()
 
-# PROJECT_TYPE can be: EXE, DLL, LOADER
+# PROJECT_TYPE can be: EXE, SO, LOADER
 if(NOT PROJECT_TYPE)
     set(PROJECT_TYPE "EXE")
 endif()
 string(TOUPPER ${PROJECT_TYPE} PROJECT_TYPE)
 
-project(${POC_NAME} LANGUAGES C CXX ASM_MASM)
+# Detect Architecture
+if(NOT ARCH)
+    set(ARCH "x64")
+endif()
+
+# ─── Architecture Flags ───
+if(ARCH STREQUAL "x64")
+    set(ARCH_FLAGS "-m64")
+    set(NASM_FLAGS "-felf64")
+    set(BIN_ARCH "x64")
+elseif(ARCH STREQUAL "x86")
+    set(ARCH_FLAGS "-m32")
+    set(NASM_FLAGS "-felf32")
+    set(BIN_ARCH "x86")
+endif()
+
+project(${POC_NAME} LANGUAGES C CXX ASM_NASM)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
+# ─── Output Infrastructure ───
+set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${PROJECT_SOURCE_DIR}/bin/${BIN_ARCH}/${CMAKE_BUILD_TYPE}")
+set(CMAKE_LIBRARY_OUTPUT_DIRECTORY "${PROJECT_SOURCE_DIR}/bin/${BIN_ARCH}/${CMAKE_BUILD_TYPE}")
+
 # ─── Source Discovery ───
-# Shared utilities
 file(GLOB COMMON_SOURCES src/common/*.cpp)
 
-# Target-specific entry point
 if(PROJECT_TYPE STREQUAL "EXE")
-    set(TARGET_SOURCES src/exe/main.cpp)
+    set(TARGET_SOURCES src/elf/main.cpp)
     set(TARGET_KIND "EXECUTABLE")
     set(ACTUAL_NAME ${POC_NAME})
-elseif(PROJECT_TYPE STREQUAL "DLL")
-    set(TARGET_SOURCES src/dll/dllmain.cpp)
+elseif(PROJECT_TYPE STREQUAL "SO")
+    set(TARGET_SOURCES src/so/somain.cpp)
     set(TARGET_KIND "LIBRARY_SHARED")
     set(ACTUAL_NAME ${POC_NAME})
 elseif(PROJECT_TYPE STREQUAL "LOADER")
     set(TARGET_SOURCES src/loader/main.cpp)
     set(TARGET_KIND "EXECUTABLE")
     set(ACTUAL_NAME "loader")
-else()
-    message(FATAL_ERROR "Invalid PROJECT_TYPE: ${PROJECT_TYPE}. Use EXE, DLL, or LOADER.")
 endif()
 
-# ASM support
 file(GLOB ASM_FILES asm/*.asm)
 
 # ─── Target Definition ───
@@ -45,41 +60,17 @@ if(TARGET_KIND STREQUAL "EXECUTABLE")
     add_executable(${ACTUAL_NAME} ${TARGET_SOURCES} ${COMMON_SOURCES} ${ASM_FILES})
 else()
     add_library(${ACTUAL_NAME} SHARED ${TARGET_SOURCES} ${COMMON_SOURCES} ${ASM_FILES})
+    set_target_properties(${ACTUAL_NAME} PROPERTIES POSITION_INDEPENDENT_CODE ON)
 endif()
 
 # ─── Compiler & Linker Settings ───
-if(MSVC)
-    target_compile_options(${ACTUAL_NAME} PRIVATE 
-        $<$<OR:$<COMPILE_LANGUAGE:C>,$<COMPILE_LANGUAGE:CXX>>:/W4 /WX /permissive- /Zc:preprocessor /wd5105>
-    )
-    
-    target_link_options(${ACTUAL_NAME} PRIVATE /INCREMENTAL:NO)
-    
-    # Disable SAFESEH for x86 builds
-    if(CMAKE_SIZEOF_VOID_P EQUAL 4)
-        target_link_options(${ACTUAL_NAME} PRIVATE /SAFESEH:NO)
-    endif()
-endif()
+target_compile_options(${ACTUAL_NAME} PRIVATE 
+    $<$<OR:$<COMPILE_LANGUAGE:C>,$<COMPILE_LANGUAGE:CXX>>:${ARCH_FLAGS} -Wall -Wextra -Wno-unused-parameter>
+)
+target_link_options(${ACTUAL_NAME} PRIVATE ${ARCH_FLAGS})
+set_target_properties(${ACTUAL_NAME} PROPERTIES ASM_NASM_FLAGS "${NASM_FLAGS}")
 
-target_link_libraries(${ACTUAL_NAME} PRIVATE dbghelp.lib)
+target_link_libraries(${ACTUAL_NAME} PRIVATE dl pthread)
 target_include_directories(${ACTUAL_NAME} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include)
 
-# ─── Output Infrastructure ───
-set_target_properties(${ACTUAL_NAME} PROPERTIES
-    RUNTIME_OUTPUT_DIRECTORY_DEBUG "${CMAKE_CURRENT_SOURCE_DIR}/bin/x64/Debug"
-    RUNTIME_OUTPUT_DIRECTORY_RELEASE "${CMAKE_CURRENT_SOURCE_DIR}/bin/x64/Release"
-    LIBRARY_OUTPUT_DIRECTORY_DEBUG "${CMAKE_CURRENT_SOURCE_DIR}/bin/x64/Debug"
-    LIBRARY_OUTPUT_DIRECTORY_RELEASE "${CMAKE_CURRENT_SOURCE_DIR}/bin/x64/Release"
-)
-
-if(CMAKE_SIZEOF_VOID_P EQUAL 4)
-    set_target_properties(${ACTUAL_NAME} PROPERTIES
-        RUNTIME_OUTPUT_DIRECTORY_DEBUG "${CMAKE_CURRENT_SOURCE_DIR}/bin/Win32/Debug"
-        RUNTIME_OUTPUT_DIRECTORY_RELEASE "${CMAKE_CURRENT_SOURCE_DIR}/bin/Win32/Release"
-        LIBRARY_OUTPUT_DIRECTORY_DEBUG "${CMAKE_CURRENT_SOURCE_DIR}/bin/Win32/Debug"
-        LIBRARY_OUTPUT_DIRECTORY_RELEASE "${CMAKE_CURRENT_SOURCE_DIR}/bin/Win32/Release"
-    )
-endif()
-
-# Enable compile_commands.json for the current target type
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
